@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   BookOpen,
   MessageSquare,
+  MessageSquareWarning,
   School,
   Users,
 } from "lucide-react"
@@ -26,6 +27,11 @@ const menus: PortalMenuItem[] = [
     title: "Informasi Sekolah",
     href: "/admin/informasi-sekolah",
     icon: Building,
+  },
+  {
+    title: "Pengaduan Siswa",
+    href: "/admin/pengaduan-siswa",
+    icon: MessageSquareWarning,
   },
   { title: "Chat", href: "/admin/chat", icon: MessageSquare },
 ]

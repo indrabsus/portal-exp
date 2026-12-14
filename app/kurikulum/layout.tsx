@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   ListChecks,
   MessageSquare,
+  MessageSquareWarning,
   School,
 } from "lucide-react"
 
@@ -16,6 +17,11 @@ const menus: PortalMenuItem[] = [
   { title: "Rekap Nilai Siswa", href: "/kurikulum/nilai", icon: ClipboardCheck },
   { title: "Rekap Absen Siswa", href: "/kurikulum/absen", icon: ListChecks },
   { title: "Pembagian Mengajar", href: "/kurikulum/mengajar", icon: School },
+  {
+    title: "Pengaduan Siswa",
+    href: "/kurikulum/pengaduan-siswa",
+    icon: MessageSquareWarning,
+  },
   { title: "Chat", href: "/kurikulum/chat", icon: MessageSquare },
 ]
 
