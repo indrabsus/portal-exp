@@ -1,12 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import jsPDF from "jspdf"
+import autoTable from "jspdf-autotable"
 import {
   Bot,
   CheckCircle2,
   Clock,
   ExternalLink,
   Eye,
+  FileDown,
   Inbox,
   Loader2,
   MessageCircle,
@@ -130,6 +133,23 @@ function formatTanggal(value: string | null) {
   })
 }
 
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch("/logo.png")
+    if (!res.ok) return null
+    const blob = await res.blob()
+    return await new Promise((resolve) => {
+      const reader = new FileReader()
+      reader.onloadend = () =>
+        resolve(typeof reader.result === "string" ? reader.result : null)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
 export function PengaduanSiswaView() {
   const [items, setItems] = useState<PengaduanRow[]>([])
   const [summary, setSummary] = useState<SummaryStats>({
@@ -152,6 +172,7 @@ export function PengaduanSiswaView() {
   const [formPrioritas, setFormPrioritas] = useState<PrioritasPengaduan>("sedang")
   const [formTanggapan, setFormTanggapan] = useState("")
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
 
@@ -281,6 +302,165 @@ export function PengaduanSiswaView() {
     }
   }
 
+  const cetakPdf = async () => {
+    const q = search.trim().toLowerCase()
+    const dataCetak = q
+      ? filteredByDropdown.filter((r) =>
+          [r.kode_tiket, r.judul, r.isi_pengaduan, r.nama_pelapor, r.no_wa, r.kelas].some(
+            (v) => v?.toLowerCase().includes(q)
+          )
+        )
+      : filteredByDropdown
+
+    if (dataCetak.length === 0) {
+      window.alert("Tidak ada data pengaduan untuk dicetak sesuai filter saat ini.")
+      return
+    }
+
+    setExporting(true)
+    try {
+      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
+      const pageWidth = doc.internal.pageSize.getWidth()
+      const centerX = pageWidth / 2
+
+      const logoDataUrl = await loadLogoDataUrl()
+      if (logoDataUrl) {
+        doc.addImage(logoDataUrl, "PNG", 16, 10, 22, 22)
+      }
+
+      // Kop Surat Resmi
+      doc.setTextColor(0, 0, 0)
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(11)
+      doc.text("YAYASAN PENDIDIKAN DAYANG SUMBI JAYA LESTARI", centerX, 14, { align: "center" })
+
+      doc.setFontSize(13.5)
+      doc.text("SEKOLAH MENENGAH KEJURUAN (SMK) SANGKURIANG 1 CIMAHI", centerX, 20, { align: "center" })
+
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(9.5)
+      doc.text(
+        "Bidang Studi Keahlian Bisnis Manajemen dan Teknologi Informasi Komunikasi",
+        centerX,
+        25.5,
+        { align: "center" }
+      )
+      doc.text(
+        "Jl. Sangkuriang No.76 Telp. (022) 665117, Fax (022) 6626603 Cimahi 40511",
+        centerX,
+        30,
+        { align: "center" }
+      )
+
+      // Garis Kop Surat (tebal + tipis)
+      doc.setLineWidth(0.8)
+      doc.line(14, 34, pageWidth - 14, 34)
+      doc.setLineWidth(0.3)
+      doc.line(14, 35.2, pageWidth - 14, 35.2)
+
+      // Judul Laporan
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(12)
+      doc.text("REKAPITULASI PENGADUAN SISWA (WHATSAPP BOT)", centerX, 42.5, { align: "center" })
+
+      const infoFilter = [
+        filterTahun === "semua" ? "Semua Tahun" : `Tahun ${filterTahun}`,
+        filterKategori === "semua"
+          ? "Semua Kategori"
+          : `Kategori: ${KATEGORI_LABEL[filterKategori as KategoriPengaduan] || filterKategori}`,
+        filterStatus === "semua"
+          ? "Semua Status"
+          : `Status: ${STATUS_CONFIG[filterStatus as StatusPengaduan]?.label || filterStatus}`,
+        search.trim() ? `Pencarian: "${search.trim()}"` : null,
+        `Total: ${dataCetak.length} pengaduan`,
+      ]
+        .filter(Boolean)
+        .join("  |  ")
+
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(8.5)
+      doc.setTextColor(80, 80, 80)
+      doc.text(infoFilter, centerX, 47.5, { align: "center" })
+
+      autoTable(doc, {
+        startY: 51,
+        head: [
+          [
+            "No",
+            "Kode Tiket",
+            "Tanggal",
+            "Pelapor & Kelas",
+            "Kategori",
+            "Prioritas",
+            "Status",
+            "Pengaduan",
+            "Tanggapan / Tindak Lanjut",
+          ],
+        ],
+        body: dataCetak.map((item, idx) => [
+          String(idx + 1),
+          item.kode_tiket,
+          formatTanggal(item.tanggal_pengaduan),
+          `${item.nama_pelapor || "Anonim"}\n${item.kelas || "-"}\n${item.no_wa}`,
+          KATEGORI_LABEL[item.kategori] || item.kategori,
+          PRIORITAS_CONFIG[item.prioritas]?.label || item.prioritas,
+          STATUS_CONFIG[item.status]?.label || item.status,
+          `${item.judul}\n${item.isi_pengaduan}`,
+          item.tanggapan
+            ? `${item.tanggapan}${item.nama_penanggap ? `\n(${item.nama_penanggap})` : ""}`
+            : "-",
+        ]),
+        styles: {
+          fontSize: 8,
+          cellPadding: 2.5,
+          valign: "top",
+          overflow: "linebreak",
+        },
+        headStyles: {
+          fillColor: [30, 41, 59],
+          textColor: 255,
+          fontStyle: "bold",
+          halign: "left",
+        },
+        columnStyles: {
+          0: { cellWidth: 9, halign: "center" },
+          1: { cellWidth: 25 },
+          2: { cellWidth: 26 },
+          3: { cellWidth: 34 },
+          4: { cellWidth: 20 },
+          5: { cellWidth: 16 },
+          6: { cellWidth: 18 },
+          7: { cellWidth: 66 },
+          8: { cellWidth: 55 },
+        },
+        margin: { left: 14, right: 14 },
+        didDrawPage: (data) => {
+          const pageHeight = doc.internal.pageSize.getHeight()
+          doc.setFontSize(8)
+          doc.setTextColor(120, 120, 120)
+          doc.text(
+            `Dicetak pada ${new Date().toLocaleString("id-ID")} · Sumber: WhatsApp Bot Sakuci`,
+            14,
+            pageHeight - 8
+          )
+          doc.text(
+            `Halaman ${data.pageNumber}`,
+            pageWidth - 14,
+            pageHeight - 8,
+            { align: "right" }
+          )
+        },
+      })
+
+      const timestamp = new Date().toISOString().slice(0, 10)
+      doc.save(`rekap-pengaduan-siswa-${timestamp}.pdf`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mencetak PDF.")
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -290,10 +470,20 @@ export function PengaduanSiswaView() {
             Rekap aspirasi dan pengaduan siswa yang masuk melalui WhatsApp Bot sekolah.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={muatData} disabled={loading}>
-          <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          Muat Ulang
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={cetakPdf} disabled={loading || exporting}>
+            {exporting ? (
+              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+            ) : (
+              <FileDown className="mr-1.5 h-4 w-4" />
+            )}
+            Cetak PDF
+          </Button>
+          <Button variant="outline" size="sm" onClick={muatData} disabled={loading}>
+            <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            Muat Ulang
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200">
